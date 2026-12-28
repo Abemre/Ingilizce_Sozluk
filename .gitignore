@@ -1,0 +1,18 @@
+# Python virtual environments & cache
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# PyInstaller build artifacts
+build/
+dist/
+*.spec
+
+# Personal app data (SQLite DB, settings, audio cache, logs)
+data/
+
+# IDE / OS
+.vscode/
+.DS_Store
+Thumbs.db
