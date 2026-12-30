@@ -17,6 +17,7 @@ SETTINGS_PATH = DATA_DIR / "settings.json"
 @dataclass
 class AppSettings:
     hotkey: str = "<ctrl>+<shift>+z"
+    ocr_hotkey: str = "<ctrl>+<shift>+x"
     source_lang: str = "en"
     target_lang: str = "tr"
     show_popup_on_capture: bool = True

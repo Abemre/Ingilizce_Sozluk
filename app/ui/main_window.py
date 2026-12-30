@@ -38,9 +38,11 @@ from app.database import (
     DictionaryDB,
     DictionaryEntry,
 )
+from app.ocr import extract_text_from_image
 from app.translator import TranslationResult, translate_and_lookup
 from app.ui.dialogs import EntryDialog, SettingsDialog
 from app.ui.popup import CapturePopup
+from app.ui.snip_overlay import ScreenSnipOverlay
 from app.ui.styles import create_app_icon
 
 
@@ -48,6 +50,28 @@ class CaptureBridge(QObject):
     """Thread-safe signal bridge from hotkey thread to Qt main thread."""
 
     text_captured = Signal(str)
+    ocr_triggered = Signal()
+
+
+class OcrWorkerSignals(QObject):
+    finished = Signal(str)
+    failed = Signal(str)
+
+
+class OcrWorker(QRunnable):
+    """Background worker that extracts text from screenshot bytes via RapidOCR."""
+
+    def __init__(self, image_bytes: bytes) -> None:
+        super().__init__()
+        self.image_bytes = image_bytes
+        self.signals = OcrWorkerSignals()
+
+    def run(self) -> None:
+        try:
+            text = extract_text_from_image(self.image_bytes)
+            self.signals.finished.emit(text)
+        except Exception as exc:
+            self.signals.failed.emit(str(exc))
 
 
 class TranslateWorkerSignals(QObject):
@@ -479,9 +503,20 @@ class MainWindow(QMainWindow):
         self._thread_pool = QThreadPool.globalInstance()
         self._bridge = CaptureBridge()
         self._bridge.text_captured.connect(self._on_text_captured)
+        self._bridge.ocr_triggered.connect(self._start_screen_snip)
 
         self.capture_service = SelectionCaptureService(
-            on_captured=self._bridge.text_captured.emit
+            on_captured=self._bridge.text_captured.emit,
+            hotkey_id=1,
+        )
+        self.ocr_hotkey_service = SelectionCaptureService(
+            on_triggered=self._bridge.ocr_triggered.emit,
+            hotkey_id=2,
+        )
+        self.snip_overlay = ScreenSnipOverlay()
+        self.snip_overlay.region_captured.connect(self._on_snip_region_captured)
+        self.snip_overlay.canceled.connect(
+            lambda: self.statusBar().showMessage("Ekran seçimi iptal edildi.", 2500)
         )
 
         self.player = PronunciationPlayer(parent=self)
@@ -539,6 +574,14 @@ class MainWindow(QMainWindow):
         self.hotkey_badge.clicked.connect(self._open_settings)
         self._refresh_hotkey_badge()
         header.addWidget(self.hotkey_badge)
+
+        self.ocr_btn = QPushButton("📷 Ekran Çevir")
+        self.ocr_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.ocr_btn.setToolTip(
+            f"Ekran görüntüsü alarak çevir ({format_hotkey_display(self.settings.ocr_hotkey)})"
+        )
+        self.ocr_btn.clicked.connect(self._start_screen_snip)
+        header.addWidget(self.ocr_btn)
 
         settings_btn = QPushButton("Ayarlar")
         settings_btn.clicked.connect(self._open_settings)
@@ -718,16 +761,54 @@ class MainWindow(QMainWindow):
         self.activateWindow()
 
     def _start_hotkey_listener(self) -> None:
+        errors: list[str] = []
         try:
             self.capture_service.start(self.settings.hotkey)
-            self._refresh_hotkey_badge()
         except Exception as exc:
-            self.statusBar().showMessage(f"Kısayol başlatılamadı: {exc}")
+            errors.append(f"Metin kısayolu: {exc}")
+        try:
+            self.ocr_hotkey_service.start(self.settings.ocr_hotkey)
+        except Exception as exc:
+            errors.append(f"OCR kısayolu: {exc}")
+        self._refresh_hotkey_badge()
+        if errors:
+            self.statusBar().showMessage(" • ".join(errors))
+
+    def _start_screen_snip(self) -> None:
+        self.statusBar().showMessage("Ekran bölgesini seçin (İptal: Esc)...")
+        self.snip_overlay.start_snip()
+
+    def _on_snip_region_captured(self, png_bytes: bytes) -> None:
+        self.statusBar().showMessage("Görselden metin okunuyor (OCR)...")
+        worker = OcrWorker(png_bytes)
+        worker.signals.finished.connect(self._on_ocr_finished)
+        worker.signals.failed.connect(self._on_ocr_failed)
+        self._thread_pool.start(worker)
+
+    def _on_ocr_finished(self, text: str) -> None:
+        if not text:
+            self.statusBar().showMessage("Seçilen alanda okunabilir metin bulunamadı.", 4000)
+            if self.tray_icon.isVisible() and not self.isVisible():
+                self.tray_icon.showMessage(
+                    "Metin Bulunamadı",
+                    "Seçilen ekran bölgesinde okunabilir metin algılanamadı.",
+                    QSystemTrayIcon.MessageIcon.Information,
+                    2500,
+                )
+            return
+        self._on_text_captured(text)
+
+    def _on_ocr_failed(self, error_msg: str) -> None:
+        self.statusBar().showMessage(f"OCR hatası: {error_msg}", 5000)
 
     def _refresh_hotkey_badge(self) -> None:
         self.hotkey_badge.setText(
             f"Kısayol: {format_hotkey_display(self.settings.hotkey)} ✎"
         )
+        if hasattr(self, "ocr_btn"):
+            self.ocr_btn.setToolTip(
+                f"Ekran görüntüsü alarak çevir ({format_hotkey_display(self.settings.ocr_hotkey)})"
+            )
 
     def _on_text_captured(self, text: str) -> None:
         if not text:
@@ -835,6 +916,7 @@ class MainWindow(QMainWindow):
     def _open_settings(self) -> None:
         if self._enable_hotkey:
             self.capture_service.stop()
+            self.ocr_hotkey_service.stop()
 
         try:
             dlg = SettingsDialog(self.settings, parent=self)
@@ -957,11 +1039,14 @@ class MainWindow(QMainWindow):
                 )
             return
         self.capture_service.stop()
+        self.ocr_hotkey_service.stop()
         super().closeEvent(event)
 
     def quit_app(self) -> None:
         self._force_quit = True
         self.capture_service.stop()
+        self.ocr_hotkey_service.stop()
+        self.snip_overlay.close()
         self.player.stop()
         self.popup.close()
         self.tray_icon.hide()

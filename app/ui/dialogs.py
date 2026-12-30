@@ -282,6 +282,14 @@ class SettingsDialog(QDialog):
         self.preview_label = QLabel()
         self.preview_label.setStyleSheet("color: #38bdf8; font-size: 12px;")
 
+        self.ocr_record_btn = HotkeyCaptureButton(self._settings.ocr_hotkey)
+        self.ocr_record_btn.hotkey_recorded.connect(self._on_ocr_hotkey_recorded)
+        self.ocr_record_btn.invalid_attempt.connect(self._show_record_warning)
+
+        self.ocr_hotkey_edit = QLineEdit(self._settings.ocr_hotkey)
+        self.ocr_hotkey_edit.setPlaceholderText("ör. <ctrl>+<shift>+x")
+        self.ocr_hotkey_edit.textChanged.connect(self._on_ocr_hotkey_text_changed)
+
         self.popup_check = QCheckBox("Kısayol sonrası sağ altta bilgi/düzenleme kartı göster")
         self.popup_check.setChecked(self._settings.show_popup_on_capture)
 
@@ -303,6 +311,8 @@ class SettingsDialog(QDialog):
         form.addRow("Tuşla Değiştir:", self.record_btn)
         form.addRow("Hazır Kısayol:", self.preset_combo)
         form.addRow("Kısayol Kodu:", self.hotkey_edit)
+        form.addRow("Ekran OCR Kısayolu:", self.ocr_record_btn)
+        form.addRow("OCR Kısayol Kodu:", self.ocr_hotkey_edit)
         form.addRow("Önizleme:", self.preview_label)
         form.addRow("", self.popup_check)
         form.addRow("Bildirim Süresi:", self.popup_duration_spin)
@@ -340,6 +350,19 @@ class SettingsDialog(QDialog):
     def _on_hotkey_recorded(self, recorded: str) -> None:
         self.hotkey_edit.setText(recorded)
 
+    def _on_ocr_hotkey_recorded(self, recorded: str) -> None:
+        self.ocr_hotkey_edit.setText(recorded)
+
+    def _on_ocr_hotkey_text_changed(self) -> None:
+        raw = self.ocr_hotkey_edit.text().strip()
+        self.ocr_record_btn.set_hotkey(raw)
+        if validate_hotkey(raw):
+            self.preview_label.setText(f"OCR Kısayolu: {format_hotkey_display(raw)}")
+            self.preview_label.setStyleSheet("color: #34d399; font-size: 12px;")
+        else:
+            self.preview_label.setText("Geçersiz OCR kısayolu (ör: <ctrl>+<shift>+x)")
+            self.preview_label.setStyleSheet("color: #f87171; font-size: 12px;")
+
     def _on_hotkey_text_changed(self) -> None:
         raw = self.hotkey_edit.text().strip()
         self.record_btn.set_hotkey(raw)
@@ -366,11 +389,19 @@ class SettingsDialog(QDialog):
 
     def _on_save(self) -> None:
         raw = self.hotkey_edit.text().strip()
+        ocr_raw = self.ocr_hotkey_edit.text().strip()
         if not validate_hotkey(raw):
             QMessageBox.warning(
                 self,
                 "Geçersiz Kısayol",
-                "Lütfen geçerli bir kısayol girin (ör. <ctrl>+<shift>+d veya <f9>).",
+                "Lütfen geçerli bir kısayol girin (ör. <ctrl>+<shift>+z veya <f9>).",
+            )
+            return
+        if not validate_hotkey(ocr_raw):
+            QMessageBox.warning(
+                self,
+                "Geçersiz OCR Kısayolu",
+                "Lütfen geçerli bir ekran OCR kısayolu girin (ör. <ctrl>+<shift>+x).",
             )
             return
         self.accept()
@@ -378,6 +409,7 @@ class SettingsDialog(QDialog):
     def updated_settings(self) -> AppSettings:
         return AppSettings(
             hotkey=self.hotkey_edit.text().strip(),
+            ocr_hotkey=self.ocr_hotkey_edit.text().strip(),
             source_lang=self._settings.source_lang,
             target_lang=self._settings.target_lang,
             show_popup_on_capture=self.popup_check.isChecked(),

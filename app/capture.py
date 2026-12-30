@@ -77,8 +77,15 @@ class SelectionCaptureService:
 
     _SENTINEL = "__PY_DICT_CAPTURE_SENTINEL_9f3c__"
 
-    def __init__(self, on_captured: Callable[[str], None]) -> None:
+    def __init__(
+        self,
+        on_captured: Callable[[str], None] | None = None,
+        on_triggered: Callable[[], None] | None = None,
+        hotkey_id: int = 1,
+    ) -> None:
         self._on_captured = on_captured
+        self._on_triggered = on_triggered
+        self._hotkey_id = hotkey_id
         self._listener: keyboard.GlobalHotKeys | None = None
         self._win_thread: threading.Thread | None = None
         self._win_thread_id: int | None = None
@@ -146,7 +153,7 @@ class SelectionCaptureService:
         kernel32 = ctypes.windll.kernel32
         self._win_thread_id = kernel32.GetCurrentThreadId()
 
-        hotkey_id = 1
+        hotkey_id = self._hotkey_id
         ok = bool(user32.RegisterHotKey(None, hotkey_id, modifiers | _MOD_NOREPEAT, vk))
         self._win_registered = ok
         self._win_ready.set()
@@ -197,8 +204,11 @@ class SelectionCaptureService:
         if not self._lock.acquire(blocking=False):
             return
         try:
-            text = self.capture_selected_text()
-            self._on_captured(text)
+            if self._on_triggered is not None:
+                self._on_triggered()
+            elif self._on_captured is not None:
+                text = self.capture_selected_text()
+                self._on_captured(text)
         finally:
             self._lock.release()
 

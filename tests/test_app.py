@@ -82,6 +82,7 @@ def test_settings_roundtrip(tmp_path: Path) -> None:
     settings_file = tmp_path / "settings.json"
     cfg = AppSettings(
         hotkey="<ctrl>+<alt>+d",
+        ocr_hotkey="<ctrl>+<shift>+x",
         show_popup_on_capture=False,
         popup_duration_sec=4.5,
         fetch_english_definition=False,
@@ -91,6 +92,7 @@ def test_settings_roundtrip(tmp_path: Path) -> None:
     loaded = load_settings(settings_file)
     assert loaded == cfg
     assert AppSettings().popup_duration_sec == 3.5
+    assert AppSettings().ocr_hotkey == "<ctrl>+<shift>+x"
 
 
 def test_hotkey_validation_and_formatting() -> None:
@@ -273,4 +275,24 @@ def test_settings_dialog_hotkey_recording(qapp) -> None:
     assert dlg.hotkey_edit.text() == "<ctrl>+<alt>+k"
     assert "Ctrl + Alt + K" in dlg.record_btn.text()
     assert dlg.updated_settings().hotkey == "<ctrl>+<alt>+k"
+    dlg.ocr_record_btn.hotkey_recorded.emit("<ctrl>+<alt>+o")
+    assert dlg.ocr_hotkey_edit.text() == "<ctrl>+<alt>+o"
+    assert dlg.updated_settings().ocr_hotkey == "<ctrl>+<alt>+o"
     dlg.close()
+
+
+def test_ocr_extract_text_normalization() -> None:
+    from app.ocr import extract_text_from_image
+
+    mock_engine = MagicMock(
+        return_value=(
+            [
+                ([[0, 0], [1, 0], [1, 1], [0, 1]], "Hello", 0.99),
+                ([[0, 2], [1, 2], [1, 3], [0, 3]], "  world! ", 0.98),
+            ],
+            [0.1],
+        )
+    )
+    with patch("app.ocr._get_engine", return_value=mock_engine):
+        assert extract_text_from_image(b"PNGDATA") == "Hello world!"
+    assert extract_text_from_image(b"") == ""
