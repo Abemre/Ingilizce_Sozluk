@@ -5,6 +5,7 @@ Windows için **PySide6 + SQLite** tabanlı kişisel İngilizce–Türkçe sözl
 ## Özellikler
 
 - **Global kısayol yakalama:** Varsayılan `Ctrl + Shift + Z` (Windows `RegisterHotKey` tabanlı; uygulama içinden tek tıkla **Tuşla Değiştir** ile özelleştirilebilir).
+- **Ekran görüntüsüyle OCR çeviri:** Varsayılan `Ctrl + Shift + X` veya üst çubuktaki **📷 Ekran Çevir** butonu ile video altyazısı, resim ya da kopyalanamayan PDF'lerden alan seçip `RapidOCR` ile çevirme.
 - **Kelimeler ve Cümleler ayrı sekmelerde:** Tek kelimeler otomatik olarak **Kelimeler**, birden fazla kelimeden oluşan ifadeler **Cümleler** sekmesine kaydedilir.
 - **Otomatik çeviri & İngilizce tanım:** API anahtarı gerektirmeyen ücretsiz servislerle Türkçe çeviri ve tek kelimelerde `dictionaryapi.dev` üzerinden İngilizce tanım / IPA okunuş.
 - **Sesli telaffuz (`🔊 Dinle`):** Bildirim kartında, detay panelinde ve Flashcard sekmesinde MP3 önbellekli (`data/audio_cache`) sesli dinleme.
@@ -39,7 +40,7 @@ Sanal ortam hazır olduktan sonra `build_exe.bat` dosyasını çalıştırın:
 .\build_exe.bat
 ```
 
-Derlenen uygulama `dist\IngilizceSozluk\IngilizceSozluk.exe` konumunda oluşur. Veritabanı ve ayarlar `.exe` dosyasının yanındaki `data\` klasöründe saklanır.
+Derlenen uygulama `dist\IngilizceSozluk\IngilizceSozluk.exe` konumunda oluşur. Veritabanı ve ayarlar `.exe` dosyasının yanındaki `data\` klasöründe saklanır ve `build_exe.bat` yeniden derleme sırasında mevcut `data\` klasörünü otomatik yedekleyip geri yükler.
 
 ## Testleri Çalıştırma
 
